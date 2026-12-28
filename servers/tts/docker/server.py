@@ -15,6 +15,7 @@ API:
 
 import io
 import os
+import re
 import time
 import logging
 import tempfile
@@ -34,6 +35,7 @@ _tts = None
 MODEL_NAME = os.environ.get("TTS_MODEL", "tts_models/multilingual/multi-dataset/xtts_v2")
 DEVICE = os.environ.get("TTS_DEVICE", "cpu")
 DEFAULT_VOICE = os.environ.get("DEFAULT_VOICE", "/app/voices/default.wav")
+VOICE_DIR = "/app/voices"
 
 
 def get_tts():
@@ -83,8 +85,9 @@ async def generate_tts(req: TTSRequest):
 
     try:
         # Use provided speaker_wav or fall back to default voice
-        speaker_wav = req.speaker_wav
-        if not speaker_wav or not os.path.exists(speaker_wav):
+        # Only files in the voices folder can be used as a reference
+        speaker_wav = os.path.realpath(req.speaker_wav) if req.speaker_wav else ""
+        if not speaker_wav.startswith(VOICE_DIR + os.sep) or not os.path.exists(speaker_wav):
             speaker_wav = get_default_voice()
 
         # XTTS v2 needs a real file path, not a BytesIO
@@ -122,9 +125,10 @@ async def generate_tts(req: TTSRequest):
 @app.post("/upload-voice")
 async def upload_voice(name: str = Form(...), file: UploadFile = File(...)):
     """Upload a reference WAV file to use as a speaker voice."""
-    voice_dir = "/app/voices"
-    os.makedirs(voice_dir, exist_ok=True)
-    voice_path = os.path.join(voice_dir, f"{name}.wav")
+    if not re.fullmatch(r"[A-Za-z0-9 _-]{1,64}", name):
+        raise HTTPException(status_code=400, detail="Use letters, digits, spaces, - and _ in the voice name")
+    os.makedirs(VOICE_DIR, exist_ok=True)
+    voice_path = os.path.join(VOICE_DIR, f"{name}.wav")
 
     content = await file.read()
     with open(voice_path, "wb") as f:
